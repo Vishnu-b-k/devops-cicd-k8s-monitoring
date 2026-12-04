@@ -1,0 +1,116 @@
+name: End-to-End DevOps CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-deploy:
+    name: Test, Containerize, Deploy to Kind & Verify
+    runs-on: ubuntu-latest
+
+    steps:
+      # Stage 1: Checkout
+      - name: Stage 1 - Checkout source code
+        uses: actions/checkout@v4
+
+      # Stage 2: Dependency Installation
+      - name: Stage 2 - Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Stage 2 - Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # Stage 3: Automated Testing
+      - name: Stage 3 - Run automated unit tests with pytest
+        run: |
+          pytest -v
+
+      # Stage 4: Docker Build
+      - name: Stage 4 - Build Docker image
+        run: |
+          docker build -t devops-flask-app:${{ github.sha }} -t devops-flask-app:1.0.0 .
+          docker images devops-flask-app
+
+      # Stage 5: Kubernetes Cluster Setup
+      - name: Stage 5 - Create Kind Kubernetes cluster
+        uses: helm/kind-action@v1.15.2
+        with:
+          cluster_name: devops-ci-cluster
+
+      - name: Stage 5 - Load Docker image into Kind cluster
+        run: |
+          kind load docker-image devops-flask-app:${{ github.sha }} --name devops-ci-cluster
+          kind load docker-image devops-flask-app:1.0.0 --name devops-ci-cluster
+
+      # Stage 6: Deployment
+      - name: Stage 6 - Deploy Kubernetes manifests and wait for rollout
+        run: |
+          kubectl apply -f k8s/namespace.yaml
+          kubectl apply -f k8s/configmap.yaml
+          kubectl apply -f k8s/deployment.yaml
+          kubectl apply -f k8s/service.yaml
+          kubectl set image deployment/devops-flask-app devops-flask-app=devops-flask-app:${{ github.sha }} -n devops-app
+          kubectl rollout status deployment/devops-flask-app -n devops-app --timeout=180s
+
+      # Stage 7: Verification
+      - name: Stage 7 - Verify pods, service, and HTTP health checks
+        run: |
+          set -euo pipefail
+          kubectl get all -n devops-app
+          kubectl wait --for=condition=ready pod -l app=devops-flask-app -n devops-app --timeout=120s
+
+          ENDPOINTS=$(kubectl get endpoints devops-flask-service -n devops-app -o jsonpath='{.subsets[0].addresses[*].ip}')
+          if [ -z "${ENDPOINTS}" ]; then
+            echo "ERROR: Service devops-flask-service has no ready endpoints."
+            kubectl describe svc devops-flask-service -n devops-app
+            exit 1
+          fi
+          echo "Service endpoints: ${ENDPOINTS}"
+
+          kubectl port-forward -n devops-app svc/devops-flask-service 18080:80 >/tmp/pf.log 2>&1 &
+          PF_PID=$!
+          trap 'kill ${PF_PID} 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18080/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          echo "=== Home Page Check ==="
+          curl -fsS -o /dev/null -w "HTTP %{http_code}\n" http://127.0.0.1:18080/
+
+          echo "=== Health Endpoint Check ==="
+          HEALTH_RESP=$(curl -fsS http://127.0.0.1:18080/health)
+          echo "${HEALTH_RESP}"
+          echo "${HEALTH_RESP}" | grep -q '"status":"healthy"' || echo "${HEALTH_RESP}" | grep -q '"status": "healthy"'
+
+          echo "=== Info Endpoint Check ==="
+          curl -fsS http://127.0.0.1:18080/api/info
+
+          echo "=== Metrics Endpoint Check ==="
+          curl -fsS http://127.0.0.1:18080/metrics | grep -E "http_requests_total|http_request_duration_seconds|app_uptime_seconds" | head -n 15
+
+          echo "Verification passed successfully!"
+
+      - name: Debug dump on failure
+        if: failure()
+        run: |
+          kubectl get pods -n devops-app -o wide || true
+          kubectl describe pods -n devops-app || true
+          kubectl logs -n devops-app -l app=devops-flask-app --tail=100 || true
