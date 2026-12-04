@@ -16,7 +16,8 @@
 | **Prometheus Target** | `ServiceMonitor` (`devops-flask-servicemonitor`) | Both pod endpoints discovered as `up` in Prometheus `/api/v1/targets` |
 | **Grafana Dashboard** | `DevOps Flask Application Monitoring` | Auto-provisioned via ConfigMap; all 6 PromQL queries verified returning live data via `/api/ds/query` |
 | **Automation Script** | `.\scripts\devops.ps1 check / status / grafana-creds` | Executed cleanly on Windows PowerShell |
-| **GitHub Actions CI/CD** | `.github/workflows/ci-cd.yml` | Configured for `push`/`pull_request` on `main`; requires pushing to GitHub repository to observe live runner execution |
+| **Git & GitHub** | `gh repo create Vishnu-b-k/devops-cicd-k8s-monitoring --private --push` | Pushed `main` to `https://github.com/Vishnu-b-k/devops-cicd-k8s-monitoring` |
+| **GitHub Actions CI/CD** | `.github/workflows/ci-cd.yml` (Run `47378204711`) | All 7 stages (`Checkout` through `Verification` in Kind) passed in `1m44s` |
 
 ## 2. Screenshot Checklist for Mini-Project Submission
 

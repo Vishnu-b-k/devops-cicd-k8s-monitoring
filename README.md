@@ -279,11 +279,12 @@ See [docs/monitoring.md](docs/monitoring.md).
 | Metrics endpoint | Exposes Prometheus metrics | Verified counters, histogram, uptime gauge |
 | Unit tests | All pytest cases pass | 8/8 tests passed |
 | Docker | Builds and runs as non-root | Verified `uid=10001(appuser)`, ports `5000` & `8080` |
-| GitHub Actions | Workflow defined for push/PR | Created at `.github/workflows/ci-cd.yml` |
+| GitHub Actions | Workflow executes all 7 stages in Kind | Verified (`1m44s`, Run `#47378204711`) |
 | Kubernetes | 2/2 pods, rolling update, scale, rollback | Verified in Minikube |
 | Kubernetes Service | Accessible via ClusterIP/NodePort/port-forward | Verified endpoints & HTTP 200 |
 | Prometheus | Discovers `devops-flask-service` targets | Verified 2/2 pod targets `up` |
 | Grafana | Displays all 6 dashboard metrics | Verified via ConfigMap provisioning & live `/api/ds/query` |
+| CI/CD | Code changes trigger automated pipeline | Verified on `push` to `main` (`Vishnu-b-k/devops-cicd-k8s-monitoring`) |
 
 Failure modes tested:
 - **Unhealthy Pod Probes:** Tested a pod probing `/nonexistent-probe`; kubelet recorded HTTP 404 probe failures, marked pod `0/1` unready, killed and restarted the container.
